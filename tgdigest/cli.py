@@ -94,6 +94,10 @@ async def cmd_run(cfg: Config, args) -> int:
         )
 
     output = args.output or cfg.output
+    if args.model:
+        cfg.model = args.model
+    if args.effort:
+        cfg.effort = args.effort
     since_arg = parse_since(args.since)  # 자격증명을 확인하기 전에 입력부터 검증한다
     if not args.dry_run:
         cfg.require_anthropic()
@@ -190,6 +194,12 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--since", help="체크포인트가 없을 때 가져올 기간. 예: 3d, 12h, 2026-09-01")
     run.add_argument("--limit", type=int, default=1000, help="방당 최대 메시지 수 (기본 1000)")
     run.add_argument("--all", action="store_true", help="체크포인트를 무시하고 --since 기준으로 다시 읽기")
+    run.add_argument("--model", help="이번 실행만 다른 모델 사용 (예: claude-sonnet-5)")
+    run.add_argument(
+        "--effort",
+        choices=["low", "medium", "high", "xhigh", "max"],
+        help="같은 모델 내에서 사고 깊이/비용 조절 (기본 high). 모델을 낮추기 전에 먼저 시도해 보세요",
+    )
     run.add_argument("--output", choices=["telegram", "stdout", "file"], help=".env 설정 덮어쓰기")
     run.add_argument("--target", help="output=telegram 일 때 받을 대상 (기본: me = 저장한 메시지)")
     run.add_argument("--dry-run", action="store_true", help="Claude 호출 없이 수집된 원문만 출력 (비용 0)")

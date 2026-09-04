@@ -124,6 +124,12 @@ def build_client(cfg: Config) -> anthropic.Anthropic:
 def _call(client: anthropic.Anthropic, cfg: Config, system: str, user: str, usage: Usage) -> str:
     # 입력이 길고 출력도 길 수 있으므로 스트리밍으로 보낸다(HTTP 타임아웃 회피).
     # fallbacks: 안전 분류기가 요청을 거절하는 드문 경우에 서버가 대체 모델로 넘긴다.
+    extra = {}
+    if cfg.effort:
+        # effort 는 같은 모델 안에서 사고 깊이/토큰 지출을 조절하는 레버다.
+        # 모델을 낮추기 전에 먼저 시도해 볼 값(기본값은 high).
+        extra["output_config"] = {"effort": cfg.effort}
+
     with client.beta.messages.stream(
         model=cfg.model,
         max_tokens=MAX_OUTPUT_TOKENS,
@@ -131,6 +137,7 @@ def _call(client: anthropic.Anthropic, cfg: Config, system: str, user: str, usag
         messages=[{"role": "user", "content": user}],
         betas=["server-side-fallback-2026-07-01"],
         fallbacks="default",
+        **extra,
     ) as stream:
         message = stream.get_final_message()
 

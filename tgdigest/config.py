@@ -27,6 +27,7 @@ class Config:
     out_dir: str = "data/digests"
     anthropic_api_key: str | None = None
     model: str = "claude-opus-5"
+    effort: str | None = None  # low|medium|high|xhigh|max (None = API 기본값 high)
     state_path: str = "data/state.json"
 
     def require_anthropic(self) -> None:
@@ -78,5 +79,6 @@ def load_config(env_file: str | None = None) -> Config:
         out_dir=os.getenv("DIGEST_OUT_DIR", "data/digests").strip(),
         anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or None,
         model=os.getenv("DIGEST_MODEL", "claude-opus-5").strip() or "claude-opus-5",
+        effort=(os.getenv("DIGEST_EFFORT", "").strip().lower() or None),
         state_path=os.getenv("DIGEST_STATE", "data/state.json").strip(),
     )
