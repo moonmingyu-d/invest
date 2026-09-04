@@ -1,0 +1,11 @@
+# 비밀정보 / 로그인 세션 - 절대 커밋 금지
+.env
+*.session
+*.session-journal
+data/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
