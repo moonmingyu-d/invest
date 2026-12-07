@@ -1,3 +1,2 @@
-# 예약 작업 모드(collect/send) — Claude API 비용 없음
 telethon>=1.44,<2
 python-dotenv>=1.0

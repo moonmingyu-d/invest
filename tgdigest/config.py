@@ -25,22 +25,9 @@ class Config:
     output: str = "stdout"
     target: str = "me"
     out_dir: str = "data/digests"
-    anthropic_api_key: str | None = None
-    model: str = "claude-opus-5"
-    effort: str | None = None  # low|medium|high|xhigh|max (None = API 기본값 high)
     state_path: str = "data/state.json"
     pending_dir: str = "data/pending"
 
-    def require_anthropic(self) -> None:
-        # SDK는 ANTHROPIC_API_KEY 외에 `ant auth login` 프로필도 인식하므로
-        # 키가 없다고 무조건 막지는 않고, 아무 자격증명도 없을 때만 막는다.
-        if not self.anthropic_api_key and not os.getenv("ANTHROPIC_AUTH_TOKEN"):
-            profile_dir = Path.home() / ".config" / "anthropic"
-            if not profile_dir.exists():
-                raise ConfigError(
-                    "Claude 자격증명이 없습니다. .env 에 ANTHROPIC_API_KEY 를 넣거나 "
-                    "`ant auth login` 으로 로그인하세요."
-                )
 
 
 def _split(raw: str | None) -> list[str]:
@@ -78,9 +65,6 @@ def load_config(env_file: str | None = None) -> Config:
         output=output,
         target=os.getenv("DIGEST_TARGET", "me").strip() or "me",
         out_dir=os.getenv("DIGEST_OUT_DIR", "data/digests").strip(),
-        anthropic_api_key=os.getenv("ANTHROPIC_API_KEY") or None,
-        model=os.getenv("DIGEST_MODEL", "claude-opus-5").strip() or "claude-opus-5",
-        effort=(os.getenv("DIGEST_EFFORT", "").strip().lower() or None),
         state_path=os.getenv("DIGEST_STATE", "data/state.json").strip(),
         pending_dir=os.getenv("DIGEST_PENDING_DIR", "data/pending").strip(),
     )

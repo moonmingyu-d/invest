@@ -1,4 +1,4 @@
-"""예약 작업 모드: API 호출 없이 '수집 → (Claude Code가 직접) 요약 → 전송'.
+"""'수집 → (예약 작업의 Claude Code가 직접) 요약 → 전송' 흐름의 작업 파일 관리.
 
 collect 가 방마다 작업 파일(<key>.md)을 만들고, Claude Code 세션이 그 파일을 읽어
 <key>.summary.md 를 쓴 뒤, send 가 검증·전송하고 체크포인트를 전진시킨다.

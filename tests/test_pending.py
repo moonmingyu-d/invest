@@ -1,4 +1,4 @@
-"""예약 작업 모드(collect → 요약 → send) 검증. 텔레그램/네트워크 없이 돈다.
+"""collect → 요약 → send 흐름 검증. 텔레그램/네트워크 없이 돈다.
 실행: python tests/test_pending.py
 """
 
@@ -102,21 +102,6 @@ def test_send_missing_summary_keeps_batch():
         assert _send(cfg) == 1
         assert State(cfg.state_path).last_message_id("-1") == 0
         assert len(pending.list_batches(Path(cfg.pending_dir))) == 1
-
-
-def test_scheduled_mode_needs_no_anthropic():
-    import importlib, sys as _s
-    blocked = {"anthropic": None}
-    saved = {k: _s.modules.pop(k) for k in list(_s.modules) if k == "anthropic" or k.startswith("tgdigest")}
-    _s.modules.update(blocked)
-    try:
-        importlib.import_module("tgdigest.cli")
-        importlib.import_module("tgdigest.pending")
-    finally:
-        for k in list(_s.modules):
-            if k == "anthropic" or k.startswith("tgdigest"):
-                _s.modules.pop(k)
-        _s.modules.update(saved)
 
 
 def main() -> int:
