@@ -1,0 +1,3 @@
+# API 모드(run)와 모델 비교(evals)에만 필요 — Anthropic API 별도 과금
+-r requirements.txt
+anthropic>=1.3,<2

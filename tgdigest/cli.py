@@ -1,4 +1,4 @@
-"""커맨드라인 진입점: login / chats / run."""
+"""커맨드라인 진입점: login / chats / collect / send / run."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from telethon import utils as tl_utils
 
 from .config import Config, ConfigError, load_config
 from .state import State
-from .summarize import SummarizeError, build_client as build_claude, summarize
+from . import pending
 from .telegram import (
     KST,
     build_client,
@@ -74,6 +74,102 @@ async def cmd_chats(cfg: Config, args) -> int:
     return 0
 
 
+async def _resolve_chats(cfg: Config, args, client):
+    chats = getattr(args, "chat", None) or cfg.chats
+    if not chats:
+        raise ConfigError(
+            "요약할 방이 없습니다. .env 의 DIGEST_CHATS 를 채우거나 --chat 으로 지정하세요. "
+            "(`python -m tgdigest chats` 로 ID 확인)"
+        )
+    resolved = []
+    for spec in chats:
+        try:
+            entity = await resolve_entity(client, spec)
+        except LookupError as exc:
+            _eprint(f"[건너뜀] {exc}")
+            continue
+        resolved.append(entity)
+    return resolved
+
+
+async def cmd_collect(cfg: Config, args) -> int:
+    """새 메시지를 모아 Claude Code가 요약할 작업 파일을 만든다(API 호출 없음)."""
+    since_arg = parse_since(args.since)
+    state = State(cfg.state_path)
+    out = Path(cfg.pending_dir)
+    client = await _connected(cfg)
+    made = 0
+    try:
+        for entity in await _resolve_chats(cfg, args, client):
+            title = tl_utils.get_display_name(entity) or "?"
+            chat_key = str(tl_utils.get_peer_id(entity))
+            min_id = state.last_message_id(chat_key)
+            since = None if min_id else (since_arg or parse_since(DEFAULT_SINCE))
+            messages = await fetch_messages(
+                client, entity, min_id=min_id, since=since, limit=args.limit
+            )
+            if not messages:
+                _eprint(f"[{title}] 새 메시지 없음")
+                continue
+            if args.limit and len(messages) >= args.limit:
+                _eprint(f"[{title}] 경고: --limit({args.limit})에 걸려 #{messages[0].id} 이전은 빠집니다.")
+            work = pending.write_batch(out, chat_key, title, messages)
+            made += 1
+            print(f"[{title}] 메시지 {len(messages)}개 → {work}")
+    finally:
+        await client.disconnect()
+    if not made:
+        print("요약할 새 메시지가 없습니다.")
+    return 0
+
+
+async def cmd_send(cfg: Config, args) -> int:
+    """작성된 요약을 검증·전송하고, 성공한 방만 체크포인트를 전진시킨다."""
+    out = Path(cfg.pending_dir)
+    batches = pending.list_batches(out)
+    if not batches:
+        print("보낼 요약이 없습니다.")
+        return 0
+
+    state = State(cfg.state_path)
+    output = args.output or cfg.output
+    target = args.target or cfg.target
+    client = await _connected(cfg) if output == "telegram" else None
+    failures = 0
+    try:
+        for batch in batches:
+            _, _, summary_path = pending.paths(out, batch.key)
+            if not summary_path.exists():
+                _eprint(f"[{batch.title}] 요약 파일이 없습니다: {summary_path}")
+                failures += 1
+                continue
+            body = summary_path.read_text(encoding="utf-8").strip()
+            bad = pending.invalid_citations(body, batch)
+            if bad:
+                _eprint(f"[{batch.title}] 원문에 없는 메시지 번호를 인용했습니다: {bad} — 전송 중단, 요약을 고치세요.")
+                failures += 1
+                continue
+            digest = batch.header + body
+            if output == "telegram":
+                await send_digest(client, target, digest)
+                print(f"[{batch.title}] 텔레그램({target})으로 전송")
+            elif output == "file":
+                d = Path(cfg.out_dir)
+                d.mkdir(parents=True, exist_ok=True)
+                path = d / f"{datetime.now(timezone.utc).astimezone(KST):%Y%m%d-%H%M}-{batch.key}.md"
+                path.write_text(digest, encoding="utf-8")
+                print(f"[{batch.title}] 저장: {path}")
+            else:
+                print(digest)
+            state.update(batch.chat_key, batch.last_id, batch.title)
+            state.save()
+            pending.clear(out, batch)
+    finally:
+        if client:
+            await client.disconnect()
+    return 1 if failures else 0
+
+
 def _render(chat_title: str, messages, body: str) -> str:
     start = messages[0].date.astimezone(KST)
     end = messages[-1].date.astimezone(KST)
@@ -104,6 +200,9 @@ async def cmd_run(cfg: Config, args) -> int:
 
     state = State(cfg.state_path)
     client = await _connected(cfg)
+    # API 모드에서만 anthropic 이 필요하다(예약 작업 모드는 설치 불필요).
+    from .summarize import SummarizeError, build_client as build_claude, summarize
+
     claude = None if args.dry_run else build_claude(cfg)
     failures = 0
 
@@ -189,7 +288,16 @@ def build_parser() -> argparse.ArgumentParser:
     chats = sub.add_parser("chats", help="참여 중인 그룹/채널 ID 목록 보기")
     chats.add_argument("--search", help="제목에 이 문자열이 들어간 방만 표시")
 
-    run = sub.add_parser("run", help="새 메시지를 요약")
+    collect = sub.add_parser("collect", help="[예약 작업] 새 메시지를 모아 요약 작업 파일 생성 (API 비용 없음)")
+    collect.add_argument("--chat", action="append", help="방 ID/@유저네임/제목 (여러 번 지정 가능)")
+    collect.add_argument("--since", help="체크포인트가 없을 때 가져올 기간. 예: 3d, 12h")
+    collect.add_argument("--limit", type=int, default=1000, help="방당 최대 메시지 수 (기본 1000)")
+
+    send = sub.add_parser("send", help="[예약 작업] 작성된 요약을 검증 후 전송하고 체크포인트 갱신")
+    send.add_argument("--output", choices=["telegram", "stdout", "file"], help=".env 설정 덮어쓰기")
+    send.add_argument("--target", help="output=telegram 일 때 받을 대상 (기본: me)")
+
+    run = sub.add_parser("run", help="[API 모드] 새 메시지를 Claude API로 요약 (별도 과금)")
     run.add_argument("--chat", action="append", help="방 ID/@유저네임/제목 (여러 번 지정 가능)")
     run.add_argument("--since", help="체크포인트가 없을 때 가져올 기간. 예: 3d, 12h, 2026-09-01")
     run.add_argument("--limit", type=int, default=1000, help="방당 최대 메시지 수 (기본 1000)")
@@ -209,7 +317,13 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
-    handlers = {"login": cmd_login, "chats": cmd_chats, "run": cmd_run}
+    handlers = {
+        "login": cmd_login,
+        "chats": cmd_chats,
+        "collect": cmd_collect,
+        "send": cmd_send,
+        "run": cmd_run,
+    }
     try:
         cfg = load_config(args.env)
         return asyncio.run(handlers[args.command](cfg, args))

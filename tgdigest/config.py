@@ -29,6 +29,7 @@ class Config:
     model: str = "claude-opus-5"
     effort: str | None = None  # low|medium|high|xhigh|max (None = API 기본값 high)
     state_path: str = "data/state.json"
+    pending_dir: str = "data/pending"
 
     def require_anthropic(self) -> None:
         # SDK는 ANTHROPIC_API_KEY 외에 `ant auth login` 프로필도 인식하므로
@@ -81,4 +82,5 @@ def load_config(env_file: str | None = None) -> Config:
         model=os.getenv("DIGEST_MODEL", "claude-opus-5").strip() or "claude-opus-5",
         effort=(os.getenv("DIGEST_EFFORT", "").strip().lower() or None),
         state_path=os.getenv("DIGEST_STATE", "data/state.json").strip(),
+        pending_dir=os.getenv("DIGEST_PENDING_DIR", "data/pending").strip(),
     )

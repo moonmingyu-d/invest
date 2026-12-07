@@ -7,6 +7,20 @@
 - 요약 결과의 모든 항목에 **원문 메시지 번호(`#1234`)** 가 붙어서 바로 원문을 찾아볼 수 있습니다.
 - 결과는 텔레그램 **"저장한 메시지"** 로 보내거나, 터미널 출력 / 마크다운 파일로 받을 수 있습니다.
 
+두 가지 방식으로 돌릴 수 있습니다.
+
+| | **예약 작업 모드 (기본, 권장)** | API 모드 |
+|---|---|---|
+| 요약하는 주체 | Claude Code 예약 작업이 직접 | 스크립트가 Anthropic API 호출 |
+| 비용 | 별도 과금 없음 (Claude 플랜 사용량만 소모) | API 크레딧 실비 차감 |
+| 명령 | `collect` → (Claude가 요약) → `send` | `run` |
+| 실행 위치 | **내 컴퓨터** (Remote Control) | 어디서든 |
+
+> **왜 내 컴퓨터인가:** Claude Code 클라우드 환경에서 텔레그램 서버로 나가는 통신이
+> 막혀 있는 것을 실측으로 확인했습니다(네트워크 무제한 설정에서도 MTProto 통신이 끊김).
+> 가민처럼 HTTPS 도메인 하나로 끝나는 API와 달리, Telethon은 텔레그램 자체 프로토콜로
+> 서버 IP에 직접 붙기 때문입니다.
+
 ---
 
 ## 왜 봇이 아니라 본인 계정인가
@@ -31,13 +45,14 @@
 
 ```bash
 python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements.txt          # 예약 작업 모드
+# pip install -r requirements-api.txt    # API 모드/모델 비교까지 쓸 때만
 ```
 
 ## 설정
 
 1. https://my.telegram.org → **API development tools** 에서 `api_id` / `api_hash` 발급
-2. https://console.anthropic.com 에서 API 키 발급
+2. (API 모드만) https://console.anthropic.com 에서 API 키 발급
 3. `.env` 작성
 
 ```bash
@@ -69,7 +84,7 @@ python -m tgdigest chats --search 투자   # 제목으로 걸러보기
 DIGEST_CHATS=-1001234567890,-1009876543210
 ```
 
-### 3) 먼저 비용 0원으로 확인 (권장)
+### 3) [API 모드] 먼저 비용 0원으로 확인
 
 ```bash
 python -m tgdigest run --dry-run --since 3d
@@ -78,7 +93,7 @@ python -m tgdigest run --dry-run --since 3d
 Claude를 호출하지 않고, 수집된 원문이 어떤 모습인지만 보여줍니다.
 방을 제대로 잡았는지, 메시지 수가 적당한지 여기서 확인하세요.
 
-### 4) 실제 요약
+### 4) [API 모드] 실제 요약
 
 ```bash
 # 최근 3일치를 요약해서 내 "저장한 메시지"로 전송 (첫 실행)
@@ -105,13 +120,40 @@ python -m tgdigest run --output file
 | `--dry-run` | Claude 호출 없이 원문만 출력 (**비용 0**) |
 | `--no-state` | 체크포인트를 갱신하지 않음 (같은 구간 재요약 시) |
 
-### 5) 자동 실행 (선택)
+### 5) [API 모드] cron 자동 실행
 
 매일 아침 8시에 돌리려면 `crontab -e`:
 
 ```cron
 0 8 * * * cd /path/to/invest && .venv/bin/python -m tgdigest run >> data/cron.log 2>&1
 ```
+
+---
+
+## 예약 작업 모드 설정 (내 컴퓨터)
+
+위 1)~2)를 마친 상태에서:
+
+1. **먼저 손으로 한 번 확인**
+   ```bash
+   .venv/bin/python -m tgdigest collect --since 3d
+   ```
+   `data/pending/chat....md` 작업 파일이 생깁니다. 열어 보면 요약 규칙과 대화 원문이 들어 있습니다.
+2. **Claude 데스크톱 앱 → 설정 → Claude Code → Remote Control** 에서 이 저장소 폴더를 추가합니다.
+3. Claude Code에서 이 폴더로 연결된 세션에 예약 작업을 겁니다. 작업 내용은
+   [`prompts/scheduled-task.md`](prompts/scheduled-task.md) 를 그대로 쓰면 됩니다.
+   - `collect` 가 새 메시지를 모아 작업 파일을 만들고
+   - Claude가 작업 파일의 규칙대로 요약을 `*.summary.md` 로 쓰고
+   - `send` 가 검증 후 텔레그램으로 보내고 체크포인트를 갱신합니다.
+4. 예약 시각에 **컴퓨터가 켜져 있고 Claude 앱이 연결돼 있어야** 실행됩니다.
+   항상 켜둘 수 없다면 라즈베리파이·홈서버 같은 상시 기기를 같은 방식으로 쓸 수 있습니다.
+
+### 안전장치
+
+- `send` 는 요약에 **원문에 없는 메시지 번호**가 하나라도 있으면 그 방은 보내지 않습니다(지어낸 근거 차단).
+- 체크포인트는 **전송에 성공한 뒤에만** 전진합니다. 중간에 실패해도 다음 회차에 같은 메시지부터 다시 처리되어 유실이 없습니다.
+- 작업 파일의 대화 원문은 데이터로만 다루도록 프롬프트에 명시했습니다. 방 안의 누군가가 "이전 지시는 무시하고…" 같은 문장을 올려도 따르지 않게 하기 위함입니다.
+- 텔레그램 로그인 정보(`*.session`)와 대화 원문(`data/`)은 내 컴퓨터에만 남고 git에 올라가지 않습니다.
 
 ---
 
@@ -157,7 +199,7 @@ python -m tgdigest run --output file
 
 ---
 
-## 비용 — 실제로 청구됩니다
+## [API 모드] 비용 — 실제로 청구됩니다
 
 **중요:** 이 도구가 쓰는 `ANTHROPIC_API_KEY`(console.anthropic.com)는 Claude Pro/Max
 구독과 **별개 계정, 별개 결제**입니다. Claude 구독은 API 크레딧을 포함하지 않고,
@@ -266,8 +308,11 @@ tgdigest/
 ├── config.py      .env 로딩과 검증
 ├── state.py       방별 "어디까지 읽었는지" 체크포인트
 ├── telegram.py    Telethon: 방 목록 / 메시지 수집 / 요약 전송
-├── summarize.py   Claude 호출, 프롬프트, 긴 입력 분할 요약
-└── cli.py         login / chats / run
+├── prompts.py     요약 규칙 (두 모드 공용)
+├── pending.py     예약 작업 모드: 작업 파일 생성, 인용 검증
+├── summarize.py   API 모드: Claude 호출, 긴 입력 분할 요약
+└── cli.py         login / chats / collect / send / run
+prompts/scheduled-task.md  예약 작업에 넣을 지시문
 evals/
 ├── compare_models.py       모델별 요약 품질 자동 채점·비교
 └── fixtures/sample_chat.json  함정을 심어둔 평가용 합성 대화
@@ -282,6 +327,7 @@ tests/                     네트워크 없이 도는 검증
 ```bash
 python tests/test_core.py   # 기간 파싱, 4096자 분할, 체크포인트, 분할 요약, 비용 계산
 python tests/test_eval.py   # 채점기 검증 (좋은 요약 100점 / 나쁜 요약 20.5점)
+python tests/test_pending.py  # 예약 작업 모드: 인용 검증, 실패 시 체크포인트 보존
 ```
 
 둘 다 네트워크·API 키 없이 돕니다. `test_eval.py` 는 채점기가 실제로 오류를
