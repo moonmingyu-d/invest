@@ -103,6 +103,22 @@ def test_send_missing_summary_keeps_batch():
         assert State(cfg.state_path).last_message_id("-1") == 0
         assert len(pending.list_batches(Path(cfg.pending_dir))) == 1
 
+def test_send_stdout_prints_archives_and_advances():
+    import contextlib, io
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t); cfg = _cfg(tmp); cfg.output = "stdout"
+        pending.write_batch(Path(cfg.pending_dir), "-1", "투자방", _msgs([5, 6]))
+        _, _, summary = pending.paths(Path(cfg.pending_dir), "chat-1")
+        summary.write_text("- 핵심 [#6]", encoding="utf-8")
+
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            assert _send(cfg) == 0
+        out = buf.getvalue()
+        assert "📊 투자방" in out and "핵심 [#6]" in out          # 채팅에 올릴 본문 출력
+        assert len(list(Path(cfg.out_dir).glob("*.md"))) == 1     # 기록 보관
+        assert State(cfg.state_path).last_message_id("-1") == 6
+
 
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

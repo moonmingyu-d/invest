@@ -169,14 +169,16 @@ async def cmd_send(cfg: Config, args) -> int:
             if output == "telegram":
                 await send_digest(client, target, digest)
                 print(f"[{batch.title}] 텔레그램({target})으로 전송")
-            elif output == "file":
-                d = Path(cfg.out_dir)
-                d.mkdir(parents=True, exist_ok=True)
-                path = d / f"{datetime.now(timezone.utc).astimezone(KST):%Y%m%d-%H%M}-{batch.key}.md"
-                path.write_text(digest, encoding="utf-8")
+            # 출력 방식과 상관없이 기록을 남긴다(나중에 지난 요약을 다시 보거나 분석할 때 쓴다).
+            d = Path(cfg.out_dir)
+            d.mkdir(parents=True, exist_ok=True)
+            path = d / f"{datetime.now(timezone.utc).astimezone(KST):%Y%m%d-%H%M}-{batch.key}.md"
+            path.write_text(digest, encoding="utf-8")
+            if output == "file":
                 print(f"[{batch.title}] 저장: {path}")
-            else:
+            elif output == "stdout":
                 print(digest)
+                print()
             state.update(batch.chat_key, batch.last_id, batch.title)
             state.save()
             pending.clear(out, batch)
