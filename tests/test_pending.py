@@ -29,7 +29,7 @@ def _msgs(ids):
 def _cfg(tmp: Path) -> Config:
     return Config(api_id=1, api_hash="x", session=str(tmp / "s"), output="file",
                   out_dir=str(tmp / "out"), state_path=str(tmp / "state.json"),
-                  pending_dir=str(tmp / "pending"))
+                  pending_dir=str(tmp / "pending"), archive_dir=str(tmp / "archive"))
 
 
 def test_write_batch_contents():
@@ -118,6 +118,34 @@ def test_send_stdout_prints_archives_and_advances():
         assert "📊 투자방" in out and "핵심 [#6]" in out          # 채팅에 올릴 본문 출력
         assert len(list(Path(cfg.out_dir).glob("*.md"))) == 1     # 기록 보관
         assert State(cfg.state_path).last_message_id("-1") == 6
+
+def test_raw_messages_archived_across_runs():
+    import json
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t); cfg = _cfg(tmp)
+        for ids in ([5, 6], [7, 8, 9]):  # 두 번의 요약
+            pending.write_batch(Path(cfg.pending_dir), "-1", "투자방", _msgs(ids))
+            _, _, summary = pending.paths(Path(cfg.pending_dir), "chat-1")
+            summary.write_text(f"- 요약 [#{ids[0]}]", encoding="utf-8")
+            assert _send(cfg) == 0
+
+        lines = (Path(cfg.archive_dir) / "chat-1.jsonl").read_text(encoding="utf-8").splitlines()
+        records = [json.loads(line) for line in lines]
+        assert [r["id"] for r in records] == [5, 6, 7, 8, 9]   # 이어 붙여짐, 순서 유지
+        assert len(list(Path(cfg.out_dir).glob("*.md"))) == 2    # 같은 분에 두 번 요약해도 기록이 안 덮임
+        assert records[0]["chat_title"] == "투자방" and records[0]["text"] == "메시지5"
+        assert records[0]["date"].startswith("2026-09-01")
+        assert not list(Path(cfg.pending_dir).glob("*.jsonl"))   # 작업용 사본은 정리
+
+
+def test_failed_send_does_not_archive():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t); cfg = _cfg(tmp)
+        pending.write_batch(Path(cfg.pending_dir), "-1", "투자방", _msgs([5]))
+        _, _, summary = pending.paths(Path(cfg.pending_dir), "chat-1")
+        summary.write_text("- 지어냄 [#999]", encoding="utf-8")
+        assert _send(cfg) == 1
+        assert not (Path(cfg.archive_dir) / "chat-1.jsonl").exists()
 
 
 def main() -> int:

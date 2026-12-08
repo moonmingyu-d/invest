@@ -46,6 +46,24 @@ def paths(pending_dir: Path, key: str) -> tuple[Path, Path, Path]:
     )
 
 
+def raw_path(pending_dir: Path, key: str) -> Path:
+    return pending_dir / f"{key}.jsonl"
+
+
+def _message_record(chat_key: str, title: str, m: Msg) -> dict:
+    return {
+        "chat_id": chat_key,
+        "chat_title": title,
+        "id": m.id,
+        "date": m.date.isoformat(),
+        "sender": m.sender,
+        "text": m.text,
+        "reply_to": m.reply_to,
+        "forwarded_from": m.forwarded_from,
+        "link": m.link,
+    }
+
+
 def write_batch(pending_dir: Path, chat_key: str, title: str, messages: list[Msg]) -> Path:
     pending_dir.mkdir(parents=True, exist_ok=True)
     key = _safe(chat_key)
@@ -75,6 +93,10 @@ def write_batch(pending_dir: Path, chat_key: str, title: str, messages: list[Msg
         encoding="utf-8",
     )
     meta.write_text(json.dumps(asdict(batch), ensure_ascii=False, indent=2), encoding="utf-8")
+    raw_path(pending_dir, key).write_text(
+        "".join(json.dumps(_message_record(chat_key, title, m), ensure_ascii=False) + "\n" for m in messages),
+        encoding="utf-8",
+    )
     if summary.exists():
         summary.unlink()  # 원문이 바뀌었으니 이전 요약은 무효
     return work
@@ -95,7 +117,22 @@ def invalid_citations(summary_text: str, batch: Batch) -> list[int]:
     return sorted({int(c) for c in CITE_RE.findall(summary_text)} - known)
 
 
+def archive(pending_dir: Path, archive_dir: Path, batch: Batch) -> Path:
+    """요약한 원문을 방별 JSONL 파일에 이어 붙인다(한 줄 = 메시지 하나).
+
+    체크포인트보다 먼저 호출한다. 순서가 반대면 보관 실패 시 원문이 영영 빠지고,
+    이 순서면 최악의 경우 중복이 생기는데 중복은 메시지 id로 걸러낼 수 있다.
+    """
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    target = archive_dir / f"{batch.key}.jsonl"
+    src = raw_path(pending_dir, batch.key)
+    if src.exists():
+        with target.open("a", encoding="utf-8") as fh:
+            fh.write(src.read_text(encoding="utf-8"))
+    return target
+
+
 def clear(pending_dir: Path, batch: Batch) -> None:
-    for p in paths(pending_dir, batch.key):
+    for p in (*paths(pending_dir, batch.key), raw_path(pending_dir, batch.key)):
         if p.exists():
             p.unlink()

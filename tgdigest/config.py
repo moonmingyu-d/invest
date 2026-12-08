@@ -28,6 +28,7 @@ class Config:
     out_dir: str = "data/digests"
     state_path: str = "data/state.json"
     pending_dir: str = "data/pending"
+    archive_dir: str = "data/archive"
 
 
 
@@ -69,4 +70,5 @@ def load_config(env_file: str | None = None) -> Config:
         out_dir=os.getenv("DIGEST_OUT_DIR", "data/digests").strip(),
         state_path=os.getenv("DIGEST_STATE", "data/state.json").strip(),
         pending_dir=os.getenv("DIGEST_PENDING_DIR", "data/pending").strip(),
+        archive_dir=os.getenv("DIGEST_ARCHIVE_DIR", "data/archive").strip(),
     )
