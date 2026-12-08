@@ -22,16 +22,42 @@
 
 ### 1. 설치
 
+**Windows는 PowerShell**을 쓰세요(시작 메뉴에서 "PowerShell" 검색). 먼저 필요한 프로그램이 있는지 확인합니다.
+
+```powershell
+git --version
+python --version
+```
+
+- `git` 을 찾을 수 없다고 나오면: https://git-scm.com/download/win 에서 설치
+- `python` 을 찾을 수 없거나 Microsoft Store가 열리면: https://www.python.org/downloads/ 에서 설치.
+  설치 첫 화면의 **"Add python.exe to PATH"** 를 꼭 체크하세요.
+- 설치 후에는 **PowerShell 창을 닫았다가 새로 열어야** 인식됩니다.
+
+둘 다 버전이 나오면 설치합니다.
+
+**Windows (PowerShell)**
+```powershell
+git clone https://github.com/moonmingyu-d/invest.git
+cd invest
+git checkout claude/telegram-investment-summary-jwwg57
+
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+```
+
+**맥 / 리눅스**
 ```bash
 git clone https://github.com/moonmingyu-d/invest.git
 cd invest
 git checkout claude/telegram-investment-summary-jwwg57
 
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m pip install -r requirements.txt
 ```
 
-Windows라면 `.venv/bin/python` 대신 `.venv\Scripts\python` 을 쓰세요 (아래 모든 명령 동일).
+아래 명령들은 맥/리눅스 기준(`.venv/bin/python`)으로 적었습니다.
+**Windows에서는 `.venv/bin/python` 을 `.venv\Scripts\python` 으로 바꿔서** 입력하세요.
 
 ### 2. 텔레그램 API 발급
 

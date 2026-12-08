@@ -1,5 +1,6 @@
 텔레그램 투자방 요약을 만들어 내 텔레그램 "저장한 메시지"로 보내 주세요.
-작업 폴더는 이 저장소(invest)의 루트이고, 파이썬은 `.venv/bin/python` 을 씁니다.
+작업 폴더는 이 저장소(invest)의 루트입니다. 파이썬은 가상환경의 것을 씁니다:
+Windows면 `.venv\Scripts\python`, 맥/리눅스면 `.venv/bin/python` (아래 명령의 경로를 운영체제에 맞게 바꿔 실행).
 
 1. `.venv/bin/python -m tgdigest collect` 를 실행합니다.
    - "요약할 새 메시지가 없습니다"가 나오면 아무것도 하지 말고 끝냅니다.
