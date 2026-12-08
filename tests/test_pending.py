@@ -147,6 +147,72 @@ def test_failed_send_does_not_archive():
         assert _send(cfg) == 1
         assert not (Path(cfg.archive_dir) / "chat-1.jsonl").exists()
 
+def _archive_ids(cfg):
+    import json
+    path = Path(cfg.archive_dir) / "chat-1.jsonl"
+    return [json.loads(line)["id"] for line in path.read_text(encoding="utf-8").splitlines()]
+
+
+def test_backfill_merges_sorted_and_is_idempotent():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t); cfg = _cfg(tmp)
+        # 이미 요약하면서 7, 8 이 보관된 상태
+        pending.write_batch(Path(cfg.pending_dir), "-1", "투자방", _msgs([7, 8]))
+        _, _, summary = pending.paths(Path(cfg.pending_dir), "chat-1")
+        summary.write_text("- [#7]", encoding="utf-8")
+        assert _send(cfg) == 0
+
+        added, total = pending.backfill(Path(cfg.archive_dir), "-1", "투자방", _msgs([3, 4, 5, 6]))
+        assert (added, total) == (4, 6)
+        assert _archive_ids(cfg) == [3, 4, 5, 6, 7, 8]           # 과거분이 앞에, 번호순
+
+        added, total = pending.backfill(Path(cfg.archive_dir), "-1", "투자방", _msgs([4, 5, 6, 7]))
+        assert (added, total) == (0, 6)                          # 다시 돌려도 중복 없음
+        assert _archive_ids(cfg) == [3, 4, 5, 6, 7, 8]
+
+
+def test_regular_archive_skips_already_backfilled():
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t); cfg = _cfg(tmp)
+        pending.backfill(Path(cfg.archive_dir), "-1", "투자방", _msgs([1, 2, 3]))
+        pending.write_batch(Path(cfg.pending_dir), "-1", "투자방", _msgs([3, 4]))
+        _, _, summary = pending.paths(Path(cfg.pending_dir), "chat-1")
+        summary.write_text("- [#4]", encoding="utf-8")
+        assert _send(cfg) == 0
+        assert _archive_ids(cfg) == [1, 2, 3, 4]
+
+
+def test_backfill_command_stops_at_checkpoint():
+    from tgdigest import cli
+    with tempfile.TemporaryDirectory() as t:
+        tmp = Path(t); cfg = _cfg(tmp)
+        st = State(cfg.state_path); st.update("-1", 50, "투자방"); st.save()
+        calls = []
+
+        class FakeClient:
+            async def disconnect(self): pass
+
+        async def fake_connected(_cfg): return FakeClient()
+        async def fake_resolve(_cfg, _args, _client): return ["E"]
+        async def fake_fetch(client, entity, **kw):
+            calls.append(kw); return _msgs([10, 11])
+
+        orig = (cli._connected, cli._resolve_chats, cli.fetch_messages,
+                cli.tl_utils.get_peer_id, cli.tl_utils.get_display_name)
+        cli._connected, cli._resolve_chats, cli.fetch_messages = fake_connected, fake_resolve, fake_fetch
+        cli.tl_utils.get_peer_id = lambda e: -1
+        cli.tl_utils.get_display_name = lambda e: "투자방"
+        try:
+            assert asyncio.run(cli.cmd_backfill(cfg, SimpleNamespace(since="2026-12-01", chat=None))) == 0
+        finally:
+            (cli._connected, cli._resolve_chats, cli.fetch_messages,
+             cli.tl_utils.get_peer_id, cli.tl_utils.get_display_name) = orig
+
+        assert calls[0]["max_id"] == 51          # 요약한 구간(#50)까지만
+        assert calls[0]["limit"] is None         # 기간 안은 전부
+        assert _archive_ids(cfg) == [10, 11]
+        assert State(cfg.state_path).last_message_id("-1") == 50   # 체크포인트는 건드리지 않음
+
 
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]

@@ -149,6 +149,7 @@ async def fetch_messages(
     entity,
     *,
     min_id: int = 0,
+    max_id: int = 0,
     since: datetime | None = None,
     limit: int | None = None,
 ) -> list[Msg]:
@@ -156,12 +157,13 @@ async def fetch_messages(
 
     min_id 는 체크포인트(직전 실행에서 마지막으로 읽은 메시지)로 쓰고,
     since 는 체크포인트가 없는 첫 실행에서 '최근 N일' 범위를 잡는 데 쓴다.
+    max_id 를 주면 그 번호 '미만'까지만 가져온다(0 = 제한 없음).
     """
     link_base = _link_base(entity)
     collected: list[Msg] = []
 
     # 최신 메시지부터 거슬러 올라가면서 조건을 벗어나면 멈춘다.
-    async for message in client.iter_messages(entity, limit=limit, min_id=min_id):
+    async for message in client.iter_messages(entity, limit=limit, min_id=min_id, max_id=max_id):
         if since is not None and message.date < since:
             break
         if getattr(message, "action", None):

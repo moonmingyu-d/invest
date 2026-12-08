@@ -117,19 +117,51 @@ def invalid_citations(summary_text: str, batch: Batch) -> list[int]:
     return sorted({int(c) for c in CITE_RE.findall(summary_text)} - known)
 
 
+def archive_file(archive_dir: Path, chat_key: str) -> Path:
+    return archive_dir / f"{_safe(chat_key)}.jsonl"
+
+
+def _read_archive(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines() if line.strip()]
+
+
 def archive(pending_dir: Path, archive_dir: Path, batch: Batch) -> Path:
     """요약한 원문을 방별 JSONL 파일에 이어 붙인다(한 줄 = 메시지 하나).
 
     체크포인트보다 먼저 호출한다. 순서가 반대면 보관 실패 시 원문이 영영 빠지고,
-    이 순서면 최악의 경우 중복이 생기는데 중복은 메시지 id로 걸러낼 수 있다.
+    이 순서면 같은 회차를 다시 처리해도 이미 있는 번호는 건너뛰므로 안전하다.
     """
     archive_dir.mkdir(parents=True, exist_ok=True)
-    target = archive_dir / f"{batch.key}.jsonl"
+    target = archive_file(archive_dir, batch.chat_key)
     src = raw_path(pending_dir, batch.key)
     if src.exists():
+        seen = {r["id"] for r in _read_archive(target)}
+        new = [r for r in _read_archive(src) if r["id"] not in seen]
         with target.open("a", encoding="utf-8") as fh:
-            fh.write(src.read_text(encoding="utf-8"))
+            fh.writelines(json.dumps(r, ensure_ascii=False) + "\n" for r in new)
     return target
+
+
+def backfill(archive_dir: Path, chat_key: str, title: str, messages: list[Msg]) -> tuple[int, int]:
+    """요약과 무관하게 원문만 보관 파일에 합친다. 이미 있는 번호는 건너뛰고 번호순으로 정렬해 다시 쓴다.
+
+    반환: (새로 추가된 수, 보관 파일 전체 메시지 수)
+    """
+    archive_dir.mkdir(parents=True, exist_ok=True)
+    target = archive_file(archive_dir, chat_key)
+    records = {r["id"]: r for r in _read_archive(target)}
+    before = len(records)
+    for m in messages:
+        records.setdefault(m.id, _message_record(chat_key, title, m))
+    tmp = target.with_suffix(".jsonl.tmp")
+    tmp.write_text(
+        "".join(json.dumps(records[k], ensure_ascii=False) + "\n" for k in sorted(records)),
+        encoding="utf-8",
+    )
+    tmp.replace(target)
+    return len(records) - before, len(records)
 
 
 def clear(pending_dir: Path, batch: Batch) -> None:

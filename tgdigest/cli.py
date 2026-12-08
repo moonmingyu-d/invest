@@ -189,6 +189,27 @@ async def cmd_send(cfg: Config, args) -> int:
     return 1 if failures else 0
 
 
+async def cmd_backfill(cfg: Config, args) -> int:
+    """요약 없이 지정 기간의 원문만 보관한다. 이미 보관된 메시지는 건너뛰므로 여러 번 실행해도 안전하다."""
+    since = parse_since(args.since)
+    state = State(cfg.state_path)
+    client = await _connected(cfg)
+    try:
+        for entity in await _resolve_chats(cfg, args, client):
+            title = tl_utils.get_display_name(entity) or "?"
+            chat_key = str(tl_utils.get_peer_id(entity))
+            # 이미 요약한 구간까지만 받는다. 그 이후는 다음 "요약해줘" 때 요약과 함께 보관된다.
+            checkpoint = state.last_message_id(chat_key)
+            messages = await fetch_messages(
+                client, entity, since=since, max_id=checkpoint + 1 if checkpoint else 0, limit=None
+            )
+            added, total = pending.backfill(Path(cfg.archive_dir), chat_key, title, messages)
+            print(f"[{title}] 가져온 메시지 {len(messages)}개 · 새로 보관 {added}개 · 보관 합계 {total}개")
+    finally:
+        await client.disconnect()
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="python -m tgdigest",
@@ -207,6 +228,10 @@ def build_parser() -> argparse.ArgumentParser:
     collect.add_argument("--since", help="체크포인트가 없을 때 가져올 기간. 예: 3d, 12h")
     collect.add_argument("--limit", type=int, default=1000, help="방당 최대 메시지 수 (기본 1000)")
 
+    backfill = sub.add_parser("backfill", help="요약 없이 지난 기간의 원문만 data/archive 에 보관")
+    backfill.add_argument("--since", required=True, help="이 날짜 이후 원문을 보관. 예: 2026-12-01, 30d")
+    backfill.add_argument("--chat", action="append", help="방 ID/@유저네임/제목 (여러 번 지정 가능)")
+
     send = sub.add_parser("send", help="작성된 요약을 검증 후 전송하고 체크포인트 갱신")
     send.add_argument("--output", choices=["telegram", "stdout", "file"], help=".env 설정 덮어쓰기")
     send.add_argument("--target", help="output=telegram 일 때 받을 대상 (기본: me)")
@@ -221,6 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         "chats": cmd_chats,
         "collect": cmd_collect,
         "send": cmd_send,
+        "backfill": cmd_backfill,
     }
     try:
         cfg = load_config(args.env)
