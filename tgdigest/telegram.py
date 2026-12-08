@@ -117,6 +117,12 @@ async def resolve_entity(client: TelegramClient, spec: str):
     raise LookupError(f"'{spec}' 에 해당하는 방을 찾지 못했습니다. `chats` 명령으로 확인하세요.")
 
 
+def matches_keywords(title: str, keywords: list[str]) -> bool:
+    """제목에 키워드 중 하나라도 들어 있으면 True (대소문자·공백 차이 무시)."""
+    norm = "".join(title.split()).lower()
+    return any("".join(k.split()).lower() in norm for k in keywords if k.strip())
+
+
 async def list_groups(client: TelegramClient) -> list[dict]:
     """요약 대상이 될 만한 그룹/채널만 추린다(1:1 DM 제외)."""
     rows: list[dict] = []
@@ -132,6 +138,7 @@ async def list_groups(client: TelegramClient) -> list[dict]:
                 "kind": kind,
                 "username": getattr(entity, "username", None),
                 "unread": dialog.unread_count,
+                "entity": entity,
             }
         )
     return rows

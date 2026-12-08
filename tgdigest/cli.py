@@ -18,6 +18,7 @@ from .telegram import (
     build_client,
     fetch_messages,
     list_groups,
+    matches_keywords,
     parse_since,
     resolve_entity,
     send_digest,
@@ -62,33 +63,49 @@ async def cmd_chats(cfg: Config, args) -> int:
         return 1
 
     keyword = (args.search or "").lower()
-    print(f"{'ID':>16}  {'종류':<4} {'안읽음':>6}  제목")
-    print("-" * 72)
+    included = {str(c) for c in cfg.chats}
+    print(f"{'포함':<4}{'ID':>16}  {'종류':<4} {'안읽음':>6}  제목")
+    print("-" * 76)
     for row in rows:
         if keyword and keyword not in row["title"].lower():
             continue
+        auto = matches_keywords(row["title"], cfg.chat_keywords) or str(row["id"]) in included
         handle = f" (@{row['username']})" if row["username"] else ""
-        print(f"{row['id']:>16}  {row['kind']:<4} {row['unread']:>6}  {row['title']}{handle}")
-    print("\n.env 의 DIGEST_CHATS 에 위 ID 를 쉼표로 넣으세요. 예) DIGEST_CHATS=-1001234567890")
+        print(f"{'  ★ ' if auto else '    '}{row['id']:>16}  {row['kind']:<4} {row['unread']:>6}  {row['title']}{handle}")
+    print("\n★ = 현재 .env 설정으로 요약 대상에 포함되는 방")
+    print("제목에 공통으로 들어가는 단어를 .env 의 DIGEST_CHAT_KEYWORDS 에 넣으면 새로 생기는 방도 자동 포함됩니다.")
     return 0
 
 
 async def _resolve_chats(cfg: Config, args, client):
-    chats = getattr(args, "chat", None) or cfg.chats
-    if not chats:
+    """--chat 으로 지정하면 그 방만. 아니면 DIGEST_CHATS + 제목 키워드에 맞는 모든 방.
+
+    키워드 방식은 실행할 때마다 방 목록을 새로 훑으므로, 같은 이름 패턴의
+    방이 새로 생기면 설정을 고치지 않아도 자동으로 포함된다.
+    """
+    explicit = getattr(args, "chat", None)
+    specs = explicit or cfg.chats
+    keywords = [] if explicit else cfg.chat_keywords
+    if not specs and not keywords:
         raise ConfigError(
-            "요약할 방이 없습니다. .env 의 DIGEST_CHATS 를 채우거나 --chat 으로 지정하세요. "
-            "(`python -m tgdigest chats` 로 ID 확인)"
+            "요약할 방이 없습니다. .env 의 DIGEST_CHAT_KEYWORDS(제목 키워드) 또는 "
+            "DIGEST_CHATS(방 ID)를 채우세요. (`python -m tgdigest chats` 로 확인)"
         )
-    resolved = []
-    for spec in chats:
+    resolved: dict[int, object] = {}
+    for spec in specs:
         try:
             entity = await resolve_entity(client, spec)
         except LookupError as exc:
             _eprint(f"[건너뜀] {exc}")
             continue
-        resolved.append(entity)
-    return resolved
+        resolved[tl_utils.get_peer_id(entity)] = entity
+    if keywords:
+        matched = [r for r in await list_groups(client) if matches_keywords(r["title"], keywords)]
+        for row in matched:
+            resolved.setdefault(row["id"], row["entity"])
+        names = ", ".join(r["title"] for r in matched) or "없음"
+        _eprint(f"키워드 {keywords} 에 맞는 방 {len(matched)}개: {names}")
+    return list(resolved.values())
 
 
 async def cmd_collect(cfg: Config, args) -> int:

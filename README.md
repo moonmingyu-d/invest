@@ -83,15 +83,27 @@ cp .env.example .env
 
 ### 5. 요약할 방 고르기
 
+`.env` 를 열어(`notepad .env`) 둘 중 편한 방식으로 채웁니다.
+
+**제목 키워드 (권장)** — 제목에 공통으로 들어가는 단어를 넣으면, 실행할 때마다 그 단어가
+들어간 방을 전부 찾습니다. **같은 이름 패턴의 방이 새로 생겨도 설정을 고칠 필요가 없습니다.**
+띄어쓰기·대소문자 차이는 무시하고, 여러 개면 쉼표로 구분합니다.
+
+```
+DIGEST_CHAT_KEYWORDS=리서치,미국주식
+```
+
+**방 ID 직접 지정** — 특정 방만 고정으로 넣고 싶을 때. 키워드와 함께 써도 됩니다.
+
+```
+DIGEST_CHATS=-1001234567890
+```
+
+저장한 뒤 다시 목록을 보면 요약 대상에 포함되는 방에 **★** 가 붙습니다.
+엉뚱한 방(예: 키워드가 우연히 들어간 잡담방)이 걸리지 않았는지 꼭 확인하세요.
+
 ```bash
 .venv/bin/python -m tgdigest chats
-.venv/bin/python -m tgdigest chats --search 투자    # 제목으로 걸러보기
-```
-
-나온 ID를 `.env` 의 `DIGEST_CHATS` 에 넣습니다. 여러 개면 쉼표로 구분합니다.
-
-```
-DIGEST_CHATS=-1001234567890,-1009876543210
 ```
 
 ### 6. 손으로 한 번 확인
@@ -186,4 +198,5 @@ tests/                      네트워크 없이 도는 검증
 ```bash
 .venv/bin/python tests/test_core.py      # 기간 파싱, 4096자 분할, 체크포인트
 .venv/bin/python tests/test_pending.py   # 인용 검증, 실패 시 체크포인트 보존
+.venv/bin/python tests/test_chats.py     # 제목 키워드로 방 자동 선택
 ```

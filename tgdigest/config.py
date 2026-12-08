@@ -22,6 +22,7 @@ class Config:
     api_hash: str
     session: str
     chats: list[str] = field(default_factory=list)
+    chat_keywords: list[str] = field(default_factory=list)
     output: str = "stdout"
     target: str = "me"
     out_dir: str = "data/digests"
@@ -62,6 +63,7 @@ def load_config(env_file: str | None = None) -> Config:
         api_hash=api_hash,
         session=session,
         chats=_split(os.getenv("DIGEST_CHATS")),
+        chat_keywords=_split(os.getenv("DIGEST_CHAT_KEYWORDS")),
         output=output,
         target=os.getenv("DIGEST_TARGET", "me").strip() or "me",
         out_dir=os.getenv("DIGEST_OUT_DIR", "data/digests").strip(),
