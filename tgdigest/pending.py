@@ -176,6 +176,7 @@ def archive(pending_dir: Path, archive_dir: Path, batch: Batch) -> Path:
 def backfill(archive_dir: Path, chat_key: str, title: str, messages: list[Msg]) -> tuple[int, int]:
     """요약과 무관하게 원문만 보관 파일에 합친다. 이미 있는 번호는 건너뛰고 번호순으로 정렬해 다시 쓴다.
 
+    이미 있던 메시지라도 첨부 경로가 비어 있고 이번에 첨부를 받았다면 경로를 채운다.
     반환: (새로 추가된 수, 보관 파일 전체 메시지 수)
     """
     archive_dir.mkdir(parents=True, exist_ok=True)
@@ -183,7 +184,12 @@ def backfill(archive_dir: Path, chat_key: str, title: str, messages: list[Msg]) 
     records = {r["id"]: r for r in _read_archive(target)}
     before = len(records)
     for m in messages:
-        records.setdefault(m.id, _message_record(chat_key, title, m))
+        existing = records.get(m.id)
+        if existing is None:
+            records[m.id] = _message_record(chat_key, title, m)
+        elif m.media and not existing.get("media"):
+            # 첨부 보관 기능 이전에 저장된 메시지: 첨부 경로만 채운다.
+            existing["media"] = m.media
     tmp = target.with_suffix(".jsonl.tmp")
     tmp.write_text(
         "".join(json.dumps(records[k], ensure_ascii=False) + "\n" for k in sorted(records)),

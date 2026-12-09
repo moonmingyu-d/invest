@@ -150,6 +150,16 @@ def test_archive_record_keeps_media_path():
         assert rows[0]["media"] == "data/media/chat-1/1.jpg" and rows[1]["media"] is None
 
 
+def test_backfill_fills_media_for_previously_archived_messages():
+    with tempfile.TemporaryDirectory() as t:
+        d = Path(t)
+        pending.backfill(d, "-1", "방", [_msg(1), _msg(2)])                      # 첨부 기능 이전 보관분
+        added, total = pending.backfill(d, "-1", "방", [_msg(1, "data/media/chat-1/1.jpg"), _msg(2)])
+        assert (added, total) == (0, 2)
+        rows = [json.loads(x) for x in (d / "chat-1.jsonl").read_text(encoding="utf-8").splitlines()]
+        assert rows[0]["media"] == "data/media/chat-1/1.jpg" and rows[1]["media"] is None
+
+
 def main() -> int:
     tests = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     failed = 0
