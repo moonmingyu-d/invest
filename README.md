@@ -163,17 +163,22 @@ Claude 데스크톱 앱에서 **Claude Code를 이 `invest` 폴더로 열고** "
 
 | 폴더 | 내용 | 형식 |
 |---|---|---|
-| `data/archive/` | **요약한 대화 원문** (방별 파일, 이어 붙임) | JSONL — 한 줄에 메시지 하나: 방, 번호, 시각, 보낸 사람, 내용, 답장·전달 정보 |
+| `data/archive/` | **요약한 대화 원문** (방별 파일, 이어 붙임) | JSONL — 한 줄에 메시지 하나: 방, 번호, 시각, 보낸 사람, 내용, 답장·전달 정보, 첨부 경로 |
+| `data/media/` | **첨부 사진·이미지·PDF** (방별 폴더, `<메시지번호>.<확장자>`) | 원본 파일 |
 | `data/digests/` | 회차별 요약본 | 마크다운 |
 | `data/knowledge/` | 관심 종목·출처·테마 | 마크다운 |
 | `data/state.json` | 방별 "마지막으로 요약한 메시지 번호" | JSON |
 
 - 요약 범위는 항상 **방마다 지난 요약 이후**입니다. 휴대폰으로 먼저 읽어도 빠지지 않습니다.
+- **첨부:** 사진·이미지·PDF는 내려받아 보관하고, 요약할 때 Claude가 직접 열어 차트·리포트 내용을 반영합니다
+  (반영한 항목에는 "(첨부)" 표시). 영상·음성·스티커는 표시만 남깁니다. 20MB 넘는 파일은 받지 않습니다.
+  `.env` 의 `DIGEST_SUMMARIZE_MEDIA=off` 로 바꾸면 보관만 하고 요약에는 쓰지 않습니다.
 - **과거 원문 받아두기:** 요약하지 않은 과거 기간도 원문만 보관할 수 있습니다. 이미 보관된 메시지는
   건너뛰므로 여러 번 실행해도 안전하고, 체크포인트는 건드리지 않습니다.
   ```bash
   .venv/bin/python -m tgdigest backfill --since 2026-12-01   # 12월 1일 이후
   .venv/bin/python -m tgdigest backfill --since 2025-01-01   # 방의 오래된 기록까지
+  .venv/bin/python -m tgdigest backfill --since 2025-01-01 --no-media   # 글만 빠르게
   ```
 - 요약 회차의 원문은 요약이 검증을 통과한 뒤에 보관됩니다. 같은 메시지는 번호로 걸러서 두 번 들어가지 않습니다.
 - 이 데이터는 컴퓨터 한 대에만 있습니다. 내년 시스템 구축에 쓰려면 `data` 폴더를 가끔 외장 디스크나 개인 클라우드에 백업해 두세요(대화 원문이 들어 있으니 공유 폴더는 피하세요).
@@ -242,4 +247,5 @@ tests/                      네트워크 없이 도는 검증
 .venv/bin/python tests/test_core.py      # 기간 파싱, 4096자 분할, 체크포인트
 .venv/bin/python tests/test_pending.py   # 인용 검증, 실패 시 체크포인트 보존, 원문 보관
 .venv/bin/python tests/test_chats.py     # 제목 키워드로 방 자동 선택
+.venv/bin/python tests/test_media.py     # 사진·PDF 내려받기, 요약 지시
 ```

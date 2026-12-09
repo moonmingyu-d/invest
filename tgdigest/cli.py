@@ -77,6 +77,15 @@ async def cmd_chats(cfg: Config, args) -> int:
     return 0
 
 
+def _media_kwargs(cfg: Config, args, chat_key: str) -> dict:
+    if not cfg.download_media or getattr(args, "no_media", False):
+        return {}
+    return {
+        "media_dir": Path(cfg.media_dir) / pending.safe_key(chat_key),
+        "media_max_mb": cfg.media_max_mb,
+    }
+
+
 async def _resolve_chats(cfg: Config, args, client):
     """--chat 으로 지정하면 그 방만. 아니면 DIGEST_CHATS + 제목 키워드에 맞는 모든 방.
 
@@ -122,16 +131,18 @@ async def cmd_collect(cfg: Config, args) -> int:
             min_id = state.last_message_id(chat_key)
             since = None if min_id else (since_arg or parse_since(DEFAULT_SINCE))
             messages = await fetch_messages(
-                client, entity, min_id=min_id, since=since, limit=args.limit
+                client, entity, min_id=min_id, since=since, limit=args.limit,
+                **_media_kwargs(cfg, args, chat_key),
             )
             if not messages:
                 _eprint(f"[{title}] 새 메시지 없음")
                 continue
             if args.limit and len(messages) >= args.limit:
                 _eprint(f"[{title}] 경고: --limit({args.limit})에 걸려 #{messages[0].id} 이전은 빠집니다.")
-            work = pending.write_batch(out, chat_key, title, messages)
+            work = pending.write_batch(out, chat_key, title, messages, summarize_media=cfg.summarize_media)
             made += 1
-            print(f"[{title}] 메시지 {len(messages)}개 → {work}")
+            media = sum(1 for m in messages if m.media)
+            print(f"[{title}] 메시지 {len(messages)}개 (첨부 {media}개) → {work}")
     finally:
         await client.disconnect()
     if not made:
@@ -201,10 +212,12 @@ async def cmd_backfill(cfg: Config, args) -> int:
             # 이미 요약한 구간까지만 받는다. 그 이후는 다음 "요약해줘" 때 요약과 함께 보관된다.
             checkpoint = state.last_message_id(chat_key)
             messages = await fetch_messages(
-                client, entity, since=since, max_id=checkpoint + 1 if checkpoint else 0, limit=None
+                client, entity, since=since, max_id=checkpoint + 1 if checkpoint else 0, limit=None,
+                **_media_kwargs(cfg, args, chat_key),
             )
             added, total = pending.backfill(Path(cfg.archive_dir), chat_key, title, messages)
-            print(f"[{title}] 가져온 메시지 {len(messages)}개 · 새로 보관 {added}개 · 보관 합계 {total}개")
+            media = sum(1 for m in messages if m.media)
+            print(f"[{title}] 가져온 메시지 {len(messages)}개 (첨부 {media}개) · 새로 보관 {added}개 · 보관 합계 {total}개")
     finally:
         await client.disconnect()
     return 0
@@ -227,10 +240,12 @@ def build_parser() -> argparse.ArgumentParser:
     collect.add_argument("--chat", action="append", help="방 ID/@유저네임/제목 (여러 번 지정 가능)")
     collect.add_argument("--since", help="체크포인트가 없을 때 가져올 기간. 예: 3d, 12h")
     collect.add_argument("--limit", type=int, default=1000, help="방당 최대 메시지 수 (기본 1000)")
+    collect.add_argument("--no-media", action="store_true", help="이번에는 사진·PDF를 내려받지 않음")
 
     backfill = sub.add_parser("backfill", help="요약 없이 지난 기간의 원문만 data/archive 에 보관")
     backfill.add_argument("--since", required=True, help="이 날짜 이후 원문을 보관. 예: 2026-12-01, 30d")
     backfill.add_argument("--chat", action="append", help="방 ID/@유저네임/제목 (여러 번 지정 가능)")
+    backfill.add_argument("--no-media", action="store_true", help="사진·PDF는 받지 않고 글만 보관 (빠름)")
 
     send = sub.add_parser("send", help="작성된 요약을 검증 후 전송하고 체크포인트 갱신")
     send.add_argument("--output", choices=["telegram", "stdout", "file"], help=".env 설정 덮어쓰기")

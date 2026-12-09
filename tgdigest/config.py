@@ -29,7 +29,18 @@ class Config:
     state_path: str = "data/state.json"
     pending_dir: str = "data/pending"
     archive_dir: str = "data/archive"
+    media_dir: str = "data/media"
+    download_media: bool = True
+    summarize_media: bool = True
+    media_max_mb: float = 20
 
+
+
+def _flag(name: str, default: bool) -> bool:
+    raw = os.getenv(name, "").strip().lower()
+    if not raw:
+        return default
+    return raw not in {"0", "false", "off", "no", "n"}
 
 
 def _split(raw: str | None) -> list[str]:
@@ -71,4 +82,8 @@ def load_config(env_file: str | None = None) -> Config:
         state_path=os.getenv("DIGEST_STATE", "data/state.json").strip(),
         pending_dir=os.getenv("DIGEST_PENDING_DIR", "data/pending").strip(),
         archive_dir=os.getenv("DIGEST_ARCHIVE_DIR", "data/archive").strip(),
+        media_dir=os.getenv("DIGEST_MEDIA_DIR", "data/media").strip(),
+        download_media=_flag("DIGEST_DOWNLOAD_MEDIA", True),
+        summarize_media=_flag("DIGEST_SUMMARIZE_MEDIA", True),
+        media_max_mb=float(os.getenv("DIGEST_MEDIA_MAX_MB", "20") or 20),
     )
